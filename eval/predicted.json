@@ -1,0 +1,14 @@
+{
+  "orders": [
+    {"customerName":"虚构门店甲","items":[
+      {"name":"苹果","specification":"80 mm","quantity":2.0,"unit":"箱"}
+    ]},
+    {"customerName":"虚构门店乙","items":[
+      {"name":"香蕉","specification":null,"quantity":8,"unit":"斤"}
+    ]}
+  ],
+  "matches": [
+    [{"status":"MATCHED","skuId":"0001"}],
+    [{"status":"AMBIGUOUS","skuId":null,"candidates":[{"skuId":"0003"}]}]
+  ]
+}

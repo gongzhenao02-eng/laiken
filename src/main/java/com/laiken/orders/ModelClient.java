@@ -33,7 +33,11 @@ class ModelClient {
             最终明确更正优先，已取消项不下单。说话人不明、冲突或歧义写入 warnings，不擅自合并。
             手写字逐行识别，保留原始规格、单位、相对日期、前导零。模糊或涂改处留 null 并标注位置。
             不推断客户、商品编号和价格，不换算单位，不以数量单价推算未注明的金额。金额单位为元。
-            每项 evidence 写简短原文证据，纯文字直接引用连续原文，表格注明工作表和行号，图片注明图号和原文。
+            每项 evidence 写简短原文证据。纯文字直接引用包含数量和单位的连续原文。
+            表格证据格式为“工作表名 第 4 行”，行号与输入坐标一致，不能用本次输出的行序号。忽略标题与小计。
+            图片证据格式为“图1：商品原文”，图号从 1 开始。表格、手写单每行左右对齐，不能挪用上行的数量。
+            不把包装里的数字当作订购量。规格只取明确文字，如 550ml 不等同于 550ml×24。
+            仅有“跟上次一样”或代称无法唯一对应时不要编造历史。多人聊天可能有多笔单据。
             warnings 为简短中文字符串数组。无有效订单时 orders 返回空数组，在 warnings 说明原因。
             """;
 
@@ -86,7 +90,9 @@ class ModelClient {
                 throw new ApiException(503, "MODEL_BUSY", "模型繁忙，请稍后重试。");
             }
             if (response.statusCode() != 200) throw unavailable();
-            JsonNode choice = json.readTree(response.body()).path("choices").path(0);
+            JsonNode envelope = json.readTree(response.body());
+            if (envelope == null || !envelope.isObject()) throw invalid();
+            JsonNode choice = envelope.path("choices").path(0);
             if (!"stop".equals(choice.path("finish_reason").asText())) throw invalid();
             JsonNode content = choice.path("message").path("content");
             if (!content.isTextual()) throw invalid();

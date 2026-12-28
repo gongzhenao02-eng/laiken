@@ -1,10 +1,10 @@
 openapi: 3.0.3
 info:
   title: 订单识别服务
-  version: 0.1.0
+  version: 0.2.0
   description: 提取待复核草稿。服务未配置令牌的本地演示模式允许匿名调用。
 servers:
-  - url: /
+- url: /
 paths:
   /health:
     get:
@@ -16,17 +16,29 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [status, mode, authRequired]
+                required:
+                - status
+                - mode
+                - authRequired
                 properties:
-                  status: {type: string, enum: [UP]}
-                  mode: {type: string, enum: [live, demo, unconfigured]}
-                  authRequired: {type: boolean}
+                  status:
+                    type: string
+                    enum:
+                    - UP
+                  mode:
+                    type: string
+                    enum:
+                    - live
+                    - demo
+                    - unconfigured
+                  authRequired:
+                    type: boolean
   /api/v1/orders/recognize:
     post:
       operationId: recognizeOrders
       security:
-        - serviceToken: []
-        - {}
+      - serviceToken: []
+      - {}
       requestBody:
         required: true
         description: 文字、文件至少有一种。在线模式允许同时提交一段补充文字和一组图片或一张工作簿。
@@ -34,81 +46,370 @@ paths:
           application/json:
             schema:
               type: object
-              required: [text]
+              required:
+              - text
               additionalProperties: false
               properties:
-                text: {type: string, minLength: 1, maxLength: 10000}
+                text:
+                  type: string
+                  minLength: 1
+                  maxLength: 10000
             example:
-              text: "客户：示例门店\n苹果 2 箱 35"
+              text: '客户：示例门店
+
+                苹果 2 箱 35'
           multipart/form-data:
             schema:
               type: object
               additionalProperties: false
               properties:
-                text: {type: string, maxLength: 10000}
+                text:
+                  type: string
+                  maxLength: 10000
                 files:
                   type: array
                   maxItems: 4
                   description: 重复 files 字段，最多四张 JPEG/PNG 或一个 XLS/XLSX。单文件 8 MiB，合计 16 MiB。
-                  items: {type: string, format: binary}
+                  items:
+                    type: string
+                    format: binary
       responses:
         '200':
           description: 识别完成，仍需人工复核。未提取到订单时 orders 为空数组。
           content:
             application/json:
               schema:
-                type: object
-                required: [requestId, mode, requiresReview, warnings, orders]
-                properties:
-                  requestId: {type: string, format: uuid}
-                  mode: {type: string, enum: [live, demo]}
-                  requiresReview: {type: boolean, enum: [true]}
-                  warnings: {type: array, items: {type: string}}
-                  orders:
-                    type: array
-                    maxItems: 50
-                    items: {$ref: '#/components/schemas/Order'}
+                $ref: '#/components/schemas/Result'
         default:
           description: 400 输入无效，401 令牌错误，413 超限，415 不支持，422 无法解析，429 并发已满，502 模型调用或输出异常，503 配置不完整或上游繁忙，504 超时。
           content:
             application/json:
               schema:
                 type: object
-                required: [requestId, code, message]
+                required:
+                - requestId
+                - code
+                - message
                 properties:
-                  requestId: {type: string}
-                  code: {type: string}
-                  message: {type: string}
+                  requestId:
+                    type: string
+                  code:
+                    type: string
+                  message:
+                    type: string
+  /api/v1/jobs:
+    post:
+      operationId: submitJob
+      security:
+      - bridgeToken: []
+      parameters:
+      - in: header
+        required: true
+        name: X-Profile-Id
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]{0,18}$
+      - in: header
+        required: true
+        name: X-Operator-Id
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]{0,18}$
+      - in: header
+        required: true
+        name: Idempotency-Key
+        schema:
+          type: string
+          pattern: ^[a-zA-Z0-9._-]{8,100}$
+      responses:
+        '202':
+          description: 提交返回任务 ID，结果仅成功状态可用。只可取消排队任务。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        default:
+          description: 400 输入错误，401 服务认证失败，404 不可见或未启用，409 幂等冲突或已执行，413 超限，429 繁忙，503 配置或存储故障。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JobInput'
+  /api/v1/jobs/{id}:
+    get:
+      operationId: checkJob
+      security:
+      - bridgeToken: []
+      parameters:
+      - in: header
+        required: true
+        name: X-Profile-Id
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]{0,18}$
+      - in: header
+        required: true
+        name: X-Operator-Id
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]{0,18}$
+      - in: path
+        required: true
+        name: id
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: 提交返回任务 ID，结果仅成功状态可用。只可取消排队任务。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        default:
+          description: 400 输入错误，401 服务认证失败，404 不可见或未启用，409 幂等冲突或已执行，413 超限，429 繁忙，503 配置或存储故障。
+    delete:
+      operationId: cancelJob
+      security:
+      - bridgeToken: []
+      parameters:
+      - in: header
+        required: true
+        name: X-Profile-Id
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]{0,18}$
+      - in: header
+        required: true
+        name: X-Operator-Id
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]{0,18}$
+      - in: path
+        required: true
+        name: id
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: 提交返回任务 ID，结果仅成功状态可用。只可取消排队任务。
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        default:
+          description: 400 输入错误，401 服务认证失败，404 不可见或未启用，409 幂等冲突或已执行，413 超限，429 繁忙，503 配置或存储故障。
 components:
   securitySchemes:
     serviceToken:
       type: http
       scheme: bearer
       description: 在线模式必须提供业务服务令牌，切勿填写模型供应商密钥。
+    bridgeToken:
+      type: http
+      scheme: bearer
+      description: 仅服务器之间使用的 ORDER_BRIDGE_TOKEN，非网页令牌。
   schemas:
     Order:
       type: object
-      required: [items]
+      required:
+      - items
       properties:
-        customerName: {type: string, nullable: true}
-        phone: {type: string, nullable: true}
-        address: {type: string, nullable: true}
-        deliveryTime: {type: string, nullable: true}
-        notes: {type: string, nullable: true}
-        orderNumber: {type: string, nullable: true}
-        totalAmount: {type: number, nullable: true, description: 原单总额（元）}
+        customerName:
+          type: string
+          nullable: true
+        phone:
+          type: string
+          nullable: true
+        address:
+          type: string
+          nullable: true
+        deliveryTime:
+          type: string
+          nullable: true
+        notes:
+          type: string
+          nullable: true
+        orderNumber:
+          type: string
+          nullable: true
+        totalAmount:
+          type: number
+          nullable: true
+          description: 原单总额（元）
         items:
           type: array
           minItems: 1
           maxItems: 500
-          items: {$ref: '#/components/schemas/Item'}
+          items:
+            $ref: '#/components/schemas/Item'
     Item:
       type: object
       properties:
-        name: {type: string, nullable: true}
-        specification: {type: string, nullable: true}
-        quantity: {type: number, nullable: true}
-        unit: {type: string, nullable: true}
-        unitPrice: {type: number, nullable: true, description: 单价（元）}
-        amount: {type: number, nullable: true, description: 行金额（元）}
-        evidence: {type: string, nullable: true, description: 原文片段、图片编号或表格行号，须对照来源核实}
+        name:
+          type: string
+          nullable: true
+        specification:
+          type: string
+          nullable: true
+        quantity:
+          type: number
+          nullable: true
+        unit:
+          type: string
+          nullable: true
+        unitPrice:
+          type: number
+          nullable: true
+          description: 单价（元）
+        amount:
+          type: number
+          nullable: true
+          description: 行金额（元）
+        evidence:
+          type: string
+          nullable: true
+          description: 原文片段、图片编号或表格行号，须对照来源核实
+    Result:
+      type: object
+      required:
+      - requestId
+      - mode
+      - requiresReview
+      - warnings
+      - orders
+      - matches
+      properties:
+        requestId:
+          type: string
+          format: uuid
+        mode:
+          type: string
+          enum:
+          - live
+          - demo
+        requiresReview:
+          type: boolean
+          enum:
+          - true
+        warnings:
+          type: array
+          items:
+            type: string
+        orders:
+          type: array
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/Order'
+        matches:
+          type: array
+          items:
+            type: array
+            items:
+              $ref: '#/components/schemas/Match'
+    Candidate:
+      type: object
+      required:
+      - skuId
+      - name
+      - specification
+      - unit
+      properties:
+        skuId:
+          type: string
+        name:
+          type: string
+        specification:
+          type: string
+        unit:
+          type: string
+    Match:
+      type: object
+      required:
+      - status
+      - skuId
+      - candidates
+      - reason
+      properties:
+        status:
+          type: string
+          enum:
+          - MATCHED
+          - AMBIGUOUS
+          - UNMATCHED
+          - NO_CATALOG
+        skuId:
+          type: string
+          nullable: true
+        candidates:
+          type: array
+          items:
+            $ref: '#/components/schemas/Candidate'
+        reason:
+          type: string
+    Job:
+      type: object
+      required:
+      - id
+      - status
+      - createdAt
+      - result
+      - error
+      properties:
+        id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+          - QUEUED
+          - RUNNING
+          - SUCCEEDED
+          - FAILED
+          - CANCELLED
+        createdAt:
+          type: string
+          format: date-time
+        result:
+          type: object
+          nullable: true
+          allOf:
+          - $ref: '#/components/schemas/Result'
+        error:
+          type: object
+          required:
+          - code
+          - message
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+          nullable: true
+    JobInput:
+      type: object
+      additionalProperties: false
+      description: text 和 files 至少有一项非空。总计最多 16 MiB 原始附件。
+      properties:
+        text:
+          type: string
+          maxLength: 10000
+          nullable: true
+        files:
+          type: array
+          items:
+            type: object
+            required:
+            - name
+            - base64
+            properties:
+              name:
+                type: string
+                maxLength: 255
+              base64:
+                type: string
+                format: byte
+          maxItems: 4
+          nullable: true

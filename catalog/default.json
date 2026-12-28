@@ -1,0 +1,8 @@
+[
+  {"skuId":"0001","name":"苹果","specification":"80 mm","unit":"箱","aliases":["红苹果"]},
+  {"skuId":"0002","name":"苹果","specification":"90 mm","unit":"箱","aliases":["红苹果"]},
+  {"skuId":"0003","name":"香蕉","specification":"散装","unit":"斤"},
+  {"skuId":"0004","name":"牛奶","specification":"250 mL × 12","unit":"箱","aliases":["纯牛奶"]},
+  {"skuId":"0005","name":"农夫山泉","specification":"550 mL × 12","unit":"箱","aliases":["农夫"]},
+  {"skuId":"0006","name":"农夫山泉","specification":"550 mL × 24","unit":"箱","aliases":["农夫"]}
+]

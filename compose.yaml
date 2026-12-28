@@ -10,7 +10,10 @@ services:
       MODEL_NAME: ${MODEL_NAME:-}
       MODEL_API_KEY: ${MODEL_API_KEY:-}
       MODEL_TIMEOUT_SECONDS: ${MODEL_TIMEOUT_SECONDS:-60}
+      ORDER_CATALOG_DIR: /app/catalog
       ORDER_CONCURRENCY: ${ORDER_CONCURRENCY:-2}
+    volumes:
+      - ${CATALOG_HOST_DIR:-./catalog}:/app/catalog:ro
     read_only: true
     tmpfs:
       - /tmp:size=128m,mode=1777

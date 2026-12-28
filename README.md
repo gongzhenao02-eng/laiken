@@ -1,63 +1,57 @@
-# 来肯 · 订单识别微服务
+# 来肯订单识别服务 · 0.2.0
 
-将文字、手写单照片、微信截图或 Excel 转成可编辑的订单草稿。Java 21、Spring Boot、Apache POI，内置中文复核页和 HTTP API。示例均为虚构数据。项目独立运行，无需数据库，不会写入 ERP 或自动下单。
+服务读取订货文字、聊天截图、手写单照片和 Excel，输出可复核的订单草稿。它不会向 ERP 创建订单、扣库存或承诺价格。独立服务使用 Java 21 和 Spring Boot 3.5.16。
 
-**默认离线演示。** 首次启动可以直接试文字和示例 Excel。自由文本、手写单和微信截图需要配置支持视觉输入的外部模型。测试使用本地模拟上游，不代表真实订单的识别准确率。
+第一次阅读源码，可以跟着[单笔订单调试指南](LEARN.md)在 IDEA 里打断点。
 
-## 启动
+## 启动与试用
 
-在仓库根目录使用 JDK 21 和 Maven 3.9 运行。
+- 从源码构建时，在本目录用 JDK 21 和 Maven 3.9 运行 `mvn -B clean verify`，再运行 `bash scripts/start.command`。打开 http://127.0.0.1:8080/ ，可用 PORT 指定其他端口。
+- 打开示例，选一个苹果 SKU，再修改规格，观察旧编码被清空。下载示例 Excel，清空输入后上传，应有两单三行。导出 JSON 会保留人工修改和每单待核对项。
+- 快速检查可运行 `python3 scripts/smoke.py`。它只向本机无令牌的 demo 服务提交虚构数据。Python 3.9 以上，无第三方包。
 
-```bash
-mvn -B clean verify
-java -jar target/order-recognition.jar
+## 输入范围
+
+| 输入 | demo | live |
+|---|---|---|
+| 文字 | 单笔清单及有限的订货短句 | 由模型解释自由文本、聊天记录、改量、追加和取消 |
+| Excel | 结构化表头，按工作表和客户拆分 | 把可见单元格、行列坐标与工作表名传给模型 |
+| PNG / JPEG | 返回需要启用视觉模型的提示 | 最多四张图片，可附文字。按选择顺序处理，支持拍照单和微信截图 |
+
+固定格式为每行 `商品 数量 单位 [单价]`。客户、地址、电话、送货时间、备注和订单号各可单独占一行，用中文或英文冒号分隔。也可粘贴下面这段短句。
+
+```text
+客户：春山店
+农夫山泉550ml来20箱，苹果2箱，苹果不要了，农夫山泉改成30箱，明天下午送
 ```
 
-也可以使用已安装 Docker Compose 的环境。
+短句规则只支持有限品名、数字、常见单位、完整品名的改量和撤销。不会把“水”自动指代为特定品牌。遇到不能解释的句子，建议改用分行清单。复杂语义、连贯会话、手写和截图都要使用 live。无论哪种模式均需人工核对。
 
-```bash
-docker compose up --build
-```
+演示表格首个非空行必须有“商品、数量、单位”，可加“客户、规格、单价”。以上列名不得重复，不要有其他列。客户列存在时每行都须填写。同表同客户只产生一单。一个 Excel 文件单独提交，不和图片混合。demo 不能把文字附在 Excel 上。
 
-打开 [本机复核页](http://127.0.0.1:8080/)，点击「填入示例」→「开始识别」。检查两行商品，修改数量，导出 JSON。清空后下载并单独上传 [Excel 示例](src/main/resources/static/example.xlsx)，应得到两张订单、共三行商品。导出会包含所有订单，手改后仍标记为待复核。重新识别前请导出需要保留的草稿。
+## 外部服务
 
-### 两种模式
+构建完成后，在仓库根目录运行 `bash scripts/start-live.command`，按提示输入完整 HTTPS 地址、模型名、供应商密钥和自定网页口令。网页口令与供应商密钥必须不同。只把自设口令填入网页。脚本不把密钥写到文件，停止进程后需重新提供。以下是服务进程可读的配置。
 
-| 输入 | demo 本地演示 | live 在线模型 |
-| --- | --- | --- |
-| 文字 | 单笔订单，每行 `商品 数量 单位 [单价]` | 聊天记录、自然语言、商品清单 |
-| Excel | 每张表按客户分单，表头见下文 | 可见单元格按工作表、行、列提取后发送 |
-| JPG / PNG | 明确提示需启用模型 | 一次最多四张，按上传顺序，可附一段文字 |
-| 复核 | 可编辑、增删商品、导出 JSON | 同左，可预览原图 |
+| 变量 | 含义 |
+|---|---|
+| ORDER_MODE | 默认 demo，真实调用设为 live |
+| ORDER_API_TOKEN | 网页和同步 API 的访问口令，live 必填。演示模式配置后也要认证 |
+| MODEL_ENDPOINT | 完整 HTTPS POST 地址，含路径，例如 /v1/chat/completions，不含查询参数。HTTP 仅供回环测试 |
+| MODEL_NAME、MODEL_API_KEY | 公司获准的视觉模型 ID 和后端专用密钥 |
+| MODEL_TIMEOUT_SECONDS | 1–180 秒，默认 60 秒 |
+| ORDER_CONCURRENCY | 1–16，默认 2，前台与后台共享推理名额 |
+| BIND_ADDRESS、PORT | 默认 127.0.0.1 和 8080。两个快捷启动脚本固定仅监听本机 |
+| ORDER_CATALOG_DIR | 服务端专用目录。每个账套对应一个 JSON 快照，见 catalog/README.md |
+| ORDER_BRIDGE_TOKEN、ORDER_JOB_DIR | 两者一起提供才启用服务间异步 API。快捷启动脚本关闭这两项 |
 
-演示文字允许“客户、地址、电话、订单号、送货时间、备注”各出现一次，用冒号分隔。商品名和单位中不能有空格。演示表格首行必须有“商品、数量、单位”，可加“客户、规格、单价”。若使用客户列，每行都要填写。不同表分别处理。演示模式不混合表格与文字。
+协议为兼容 Chat Completions 的非流式 POST，需要 Bearer 鉴权、system 消息、image_url 内的 Base64 data URL、response_format 为 json_object。成功响应需包含 choices[0].message.content 中的 JSON 字符串和 finish_reason=stop。模型适配集中在 ModelClient。不会把供应商原始错误正文回显给浏览器。超时及失败不自动重试、不回落到 demo。GET /health 的 mode=live 仅说明本地配置通过检查。
 
-## 配置外部模型
+使用 Docker Compose 时 `docker compose up --build`，本机端口为 8080。Compose 会读取根目录本地 .env。Java 直接启动则使用进程环境变量。Compose 默认挂载随包的虚构目录作为演示，只适合本地测试。在线使用前将 CATALOG_HOST_DIR 指向本机授权目录或空目录。私有任务使用持久盘和独立的服务器配置，见后文。
 
-请选择公司允许处理订单数据的服务。适配的协议为兼容 Chat Completions 的非流式 HTTP 接口，需要同时支持 Bearer 鉴权、system 消息、图片 data URL、`response_format={"type":"json_object"}`，并以 `choices[0].message.content` 返回 JSON 字符串，正常结束标记为 `stop`。接口协议不同的供应商需调整 [ModelClient.java](src/main/java/com/laiken/orders/ModelClient.java)。
+## 同步 HTTP 接口
 
-1. 将 `.env.example` 复制为本机私有的 `.env`，填好下列变量。不要将密钥、内部地址或真实订单提交至仓库。
-2. Docker Compose 会读取根目录的 `.env`。直接执行 Java 时请在进程环境或 IDE 运行配置中设置各项，Spring Boot 不会自动读取该文件。
-3. 重启服务并检查 [健康状态](http://127.0.0.1:8080/health)。`mode=live` 仅表示配置通过本地检查。先用合成样本发起识别，验证模型、额度与网络。网页只填服务访问令牌。
-
-| 变量 | 用途 |
-| --- | --- |
-| `ORDER_MODE` | 默认 `demo`，真实调用设为 `live` |
-| `ORDER_API_TOKEN` | 独立生成的服务令牌。live 必填，demo 设置后也需鉴权 |
-| `MODEL_ENDPOINT` | 完整的 HTTPS POST 地址，含例如 `/v1/chat/completions` 的路径，不带查询参数。仅本机回环可使用 HTTP |
-| `MODEL_NAME` | 供应商提供的多模态模型标识 |
-| `MODEL_API_KEY` | 仅供后端调用模型，必须与服务令牌不同 |
-| `MODEL_TIMEOUT_SECONDS` | 上游超时 1–180 秒，默认 60 |
-| `ORDER_CONCURRENCY` | 每实例并发上限 1–16，默认 2 |
-| `BIND_ADDRESS`、`PORT` | 直接运行默认监听 `127.0.0.1:8080`。Compose 仅向宿主机回环地址发布端口 |
-
-配置不完整时 `mode=unconfigured`，识别返回 503。模型失败不会回退到演示数据，不自动重试计费请求。
-
-## API 联调
-
-[OpenAPI 3.0 文档](src/main/resources/static/openapi.yaml) 可导入 Apifox 或 Postman。运行后也可访问 [/openapi.yaml](http://127.0.0.1:8080/openapi.yaml)。统一入口为 `POST /api/v1/orders/recognize`。订单放在请求体内，不接受 URL 查询参数。
-
-**本地文字和表格**
+在本目录下试用。可将 src/main/resources/static/openapi.yaml 导入 Apifox，服务也提供 /openapi.yaml。
 
 ```bash
 url=http://127.0.0.1:8080/api/v1/orders/recognize
@@ -66,47 +60,37 @@ curl -sS "$url" -H 'Content-Type: application/json' \
 curl -sS "$url" -F 'files=@src/main/resources/static/example.xlsx'
 ```
 
-**在线图片** 以重复的 `files` 字段提交，先为客户端设置 `ORDER_API_TOKEN`。仅提交获授权的材料。在线纯文字、表格请求同样要带 Authorization 头。
+live 或 demo 设置了令牌时，附加请求头 Authorization，使用 Bearer 加空格再加 ORDER_API_TOKEN。图片使用同名 files 字段多次提交，例如以下命令。需要先在 shell 中准备本地口令变量。只允许使用公司批准的数据。
 
 ```bash
 curl -sS "$url" -H "Authorization: Bearer $ORDER_API_TOKEN" \
-  -F 'text=两张截图属于同一段对话' \
-  -F 'files=@chat-1.png' -F 'files=@chat-2.jpg'
+  -F 'text=两张图属于同一段对话，核对最后一次更正' -F 'files=@chat-1.png' -F 'files=@chat-2.jpg'
 ```
 
-**响应示例** 仅展示一条商品的演示结果。
+- 结果包含 requestId、mode、requiresReview、warnings、orders 和 matches。orders[i].items[j] 对应 matches[i][j]，只有 MATCHED 返回唯一候选编码。金额单位为元，缺失保留 null。无订单时可返回 200 和空数组。模型不能直接返回 SKU 编码。前端导出会附每行当前 skuId、skuSource 和 review.checks。原始推荐保留在 matches，选择以导出明细为准。
+- 服务端以 BigDecimal 校验行金额与合计，检查疑似重复、编号与证据位置。证据能定位不保证内容正确。复核页用定点数显示估算合计，不回填未经确认的金额。JSON 固定 requiresReview=true。同步接口不保存历史。
+- 默认错误体含 requestId、code、message。400 输入格式，401 令牌，413 大小，415 类型，422 无法解析，429 并发上限，502 上游错误，503 配置、目录或服务不可用，504 超时。
 
-```json
-{
-  "requestId": "ddbc0a4a-6ccd-4fe1-a738-f47c6dd80337",
-  "mode": "demo",
-  "requiresReview": true,
-  "warnings": ["本地演示使用固定格式解析，未调用 AI。"],
-  "orders": [{
-    "customerName": "示例门店", "phone": null, "address": null,
-    "deliveryTime": null, "notes": null, "orderNumber": null,
-    "items": [{
-      "name": "苹果", "specification": null, "quantity": 2, "unit": "箱",
-      "unitPrice": 35, "amount": null, "evidence": "苹果 2 箱 35"
-    }],
-    "totalAmount": null
-  }]
-}
-```
+## 异步任务与账套
 
-- 区分 `null` 和 0。单价、行金额、总额按元处理，缺失金额不自动补算。数量、币种、单位、客户归属与商品规格需对照原件。
-- 未识别到有效订单可以返回 200 和空数组。模型被要求核对改量、追加、取消、历史引用和截图重叠。原文证据可能有误，图片证据和表格位置需人工核对。
-- 服务端用 BigDecimal 核对行金额与明细合计。警告针对初次识别，编辑后不会自动重算。所有草稿固定 `requiresReview=true`。无 SKU 主数据匹配、自动落库、订单去重或履约操作。
-- 应用错误体含 `requestId`、`code`、`message`。400 输入有误，401 服务令牌无效，413 超限，415 不支持的格式，422 无法解析，429 并发已满，502 上游失败或结果异常，503 配置缺失或模型繁忙，504 上游超时。
+仅在受信后端直连的网络使用。把 ORDER_JOB_DIR 设为本机持久化的私有目录，将 ORDER_BRIDGE_TOKEN 设为独立随机令牌，至少 32 个不含空格的可打印 ASCII 字符。不要把凭据交给浏览器。以环境变量方式使用 `java -jar target/order-recognition.jar`，快捷启动脚本只供单机工作台使用。服务端仅应将 /api/v1/jobs 提供给公司接入层。不要向公司用户开放共享令牌的独立工作台。
 
-## 限制与数据处理
+| 路径 | 行为 |
+|---|---|
+| POST /api/v1/jobs | 返回 202 和任务视图。需额外提供 Idempotency-Key，8–100 位英文、数字、连字符、点、下划线 |
+| GET /api/v1/jobs/{id} | 查询任务，完成后读取 result。失败读 error.code 与 error.message |
+| DELETE /api/v1/jobs/{id} | 仅取消排队任务。重复取消已取消任务返回原状态 |
 
-- 单次文字最多 10,000 个 UTF-16 代码单元，JSON 请求体最多 64 KiB。单文件 8 MiB、总文件 16 MiB。图片每张最多 1600 万像素，按实际编码检查，校正常见 JPEG 方向并重新编码去除元数据。重编码每张最多 12 MiB，全部图片的 data URL 合计最多 32 MiB。
-- 一次只能传一份 XLS/XLSX 或一组图片。跳过隐藏工作表、隐藏行列，不提取嵌入图片。可见公式或错误值会返回位置，确认后请粘贴为值。压缩包最多 512 项，解压总量 24 MiB，提取文本含坐标最多 20,000 个字符。超限请拆单。
-- 最多返回 50 张订单、共 500 条商品。上游 HTTP 响应最多 1 MiB。模型上下文和图片限制可能更小。服务端限制并发，未实现按用户计费或租户隔离。
-- live 会向配置的供应商发送文字、处理后的图片、工作表名和可见数据。上传前请移除无关对话、个人信息及不相关工作表。服务不保存订单历史。导出文件、剪贴板和上游保留策略需单独管理。
-- 对外开放前应接入公司网关、TLS、人员权限、配额与脱敏日志。以获准的脱敏样本按文字、手写、截图和 Excel 分组验收，单独统计漏单、误下单、改量及撤单错误、品名规格与数量单位准确率、延时和单次成本。现有测试不提供这些业务指标。
+三个请求均需后端专用 Bearer 令牌和 X-Profile-Id、X-Operator-Id 两个正整数头。调用方应从已认证的会话读取身份，禁止直接信任用户提交的身份。请求 JSON 为 text 和 files 两个字段。files 为列表，每项含 name 和 base64，标准 Base64 不含 data URL 前缀。完整请求体上限 23 MiB。文字和附件至少一项非空。
 
-## 测试
+同账套、同操作员、相同幂等键和请求内容得到同一任务 ID。键相同但内容不同返回 409。状态包括 QUEUED、RUNNING、SUCCEEDED、FAILED、CANCELLED。一旦开始执行，取消返回 409。超时后先用同一个键查询原作业，避免重复付费。此规则只覆盖异步接口，不覆盖重复点击同步识别或 ERP 写入。
 
-`mvn clean verify` 构建可运行 JAR，覆盖 XLS/XLSX、图片解码和方向、接口校验、鉴权、金额冲突、上游异常与超时。模型集成测试只访问临时回环服务器，不需要外部模型密钥。
+任务目录仅支持单实例，本地文件系统须支持独占锁和原子替换。总上限 16 个未结束作业及 2000 条保留记录。排队期间保存原始输入，领取任务时原子替换为不含原件的记录。终态记录可能含客户、电话、地址、订单原文及结果，默认从结束起保留 24 小时，运行中每分钟清理，停机期间须等重启清理。请用受控的加密磁盘，不要将目录放入网页目录、源码或共享网盘。
+
+重启时恢复未过期、模式/端点/模型未改变的 QUEUED 任务。RUNNING 中断、目标变更或过期的待执行任务标为 FAILED / INTERRUPTED，避免重复调用模型。需人工判断原调用是否计费。不要多实例共享同一目录或轮转到多个不共享状态的服务。多副本部署需改用公司批准的共享任务存储和原子领取协议。
+
+## 限制和验收
+
+文字最多一万 UTF-16 代码单元，纯同步 JSON 64 KiB。单文件 8 MiB、总文件 16 MiB。每张图最多 1600 万像素，检查文件编码，校正常见 JPEG 方向并重编码，移除原文件元数据。重编码每张最多 12 MiB，图片 data URL 合计最多 32 MiB。Excel 跳过隐藏表、行列及内嵌图。可见公式、错误格拒绝处理。压缩包最多 512 项，解压总量 24 MiB，带坐标文本最多两万字符。最多 50 张草稿和 500 行商品。模型响应最多 1 MiB，外部供应商限制可能更低。
+
+live 会将文字、处理后的图片和可见表格单元格发送给配置的第三方。请先移除无关信息，用获准的脱敏样本验证。目录快照不会发给模型。单机工作台适合开发联调，生产环境还需落实网关鉴权、传输保护、日志脱敏、留存政策与调用配额。使用 eval/README.md 的离线工具按输入类型评测。不得将模拟服务测试通过率当作真实识别准确率。

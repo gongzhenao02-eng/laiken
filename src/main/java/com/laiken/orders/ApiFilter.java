@@ -25,6 +25,7 @@ class ApiFilter extends OncePerRequestFilter {
     private final OrderSettings settings;
     private final ObjectMapper json;
     private final Semaphore slots;
+    private final Semaphore jobUploads = new Semaphore(2);
 
     ApiFilter(OrderSettings settings, ObjectMapper json) {
         this.settings = settings;
@@ -43,6 +44,20 @@ class ApiFilter extends OncePerRequestFilter {
         res.setHeader("Referrer-Policy", "no-referrer");
         res.setHeader("Content-Security-Policy", "default-src 'self'; img-src 'self' blob: data:; "
                 + "frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'");
+        // The job controller authenticates every verb with a separate server credential.
+        if (req.getRequestURI().equals(req.getContextPath() + "/api/v1/jobs")
+                && "POST".equals(req.getMethod())) {
+            if (!jobUploads.tryAcquire()) {
+                reject(res, id, 429, "BUSY", "提交任务过多，请稍后再试。");
+                return;
+            }
+            try {
+                chain.doFilter(req, res);
+            } finally {
+                jobUploads.release();
+            }
+            return;
+        }
         if (!"POST".equals(req.getMethod())) {
             chain.doFilter(req, res);
             return;

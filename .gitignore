@@ -9,3 +9,8 @@ target/
 application-local.*
 *.log
 uploads/
+catalog/*.json
+!catalog/default.json
+jobs-v1/
+*.job
+__pycache__/

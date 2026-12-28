@@ -26,7 +26,16 @@ class DemoExtractor {
         if (!source.sheet().isEmpty() && !source.text().isEmpty()) {
             throw bad("演示模式请单独上传表格，图文或表格加文字需启用模型。");
         }
-        List<Draft.Order> orders = source.sheet().isEmpty() ? text(source.text()) : sheet(source.sheet());
+        List<Draft.Order> orders;
+        if (source.sheet().isEmpty()) {
+            try {
+                orders = text(source.text());
+            } catch (ApiException unsupportedFormat) {
+                return ShortOrderParser.parse(source.text());
+            }
+        } else {
+            orders = sheet(source.sheet());
+        }
         int count = orders.stream().mapToInt(order -> order.items().size()).sum();
         if (orders.size() > 50 || count > 500) throw bad("请分批提交，每次最多 50 单、合计 500 项。");
         return new Draft(orders, List.of("本地演示使用固定格式解析，未调用 AI。"));

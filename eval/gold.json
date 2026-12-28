@@ -1,0 +1,11 @@
+{
+  "orders": [
+    {"customerName":"虚构门店甲","items":[
+      {"name":"苹果","specification":"80 mm","quantity":2,"unit":"箱","skuId":"0001"}
+    ]},
+    {"customerName":"虚构门店乙","items":[
+      {"name":"香蕉","specification":"散装","quantity":3,"unit":"斤","skuId":"0003"},
+      {"name":"牛奶","specification":"250 mL × 12","quantity":1,"unit":"箱","skuId":"0004"}
+    ]}
+  ]
+}

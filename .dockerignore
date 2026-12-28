@@ -2,3 +2,6 @@
 !pom.xml
 !src/
 !src/**
+!catalog/
+catalog/*
+!catalog/default.json
