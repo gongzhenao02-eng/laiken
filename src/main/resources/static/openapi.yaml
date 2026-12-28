@@ -1,0 +1,114 @@
+openapi: 3.0.3
+info:
+  title: 订单识别服务
+  version: 0.1.0
+  description: 提取待复核草稿。服务未配置令牌的本地演示模式允许匿名调用。
+servers:
+  - url: /
+paths:
+  /health:
+    get:
+      operationId: health
+      responses:
+        '200':
+          description: 进程存活与本地配置状态，未探测模型可用性。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, mode, authRequired]
+                properties:
+                  status: {type: string, enum: [UP]}
+                  mode: {type: string, enum: [live, demo, unconfigured]}
+                  authRequired: {type: boolean}
+  /api/v1/orders/recognize:
+    post:
+      operationId: recognizeOrders
+      security:
+        - serviceToken: []
+        - {}
+      requestBody:
+        required: true
+        description: 文字、文件至少有一种。在线模式允许同时提交一段补充文字和一组图片或一张工作簿。
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              additionalProperties: false
+              properties:
+                text: {type: string, minLength: 1, maxLength: 10000}
+            example:
+              text: "客户：示例门店\n苹果 2 箱 35"
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                text: {type: string, maxLength: 10000}
+                files:
+                  type: array
+                  maxItems: 4
+                  description: 重复 files 字段，最多四张 JPEG/PNG 或一个 XLS/XLSX。单文件 8 MiB，合计 16 MiB。
+                  items: {type: string, format: binary}
+      responses:
+        '200':
+          description: 识别完成，仍需人工复核。未提取到订单时 orders 为空数组。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requestId, mode, requiresReview, warnings, orders]
+                properties:
+                  requestId: {type: string, format: uuid}
+                  mode: {type: string, enum: [live, demo]}
+                  requiresReview: {type: boolean, enum: [true]}
+                  warnings: {type: array, items: {type: string}}
+                  orders:
+                    type: array
+                    maxItems: 50
+                    items: {$ref: '#/components/schemas/Order'}
+        default:
+          description: 400 输入无效，401 令牌错误，413 超限，415 不支持，422 无法解析，429 并发已满，502 模型调用或输出异常，503 配置不完整或上游繁忙，504 超时。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [requestId, code, message]
+                properties:
+                  requestId: {type: string}
+                  code: {type: string}
+                  message: {type: string}
+components:
+  securitySchemes:
+    serviceToken:
+      type: http
+      scheme: bearer
+      description: 在线模式必须提供业务服务令牌，切勿填写模型供应商密钥。
+  schemas:
+    Order:
+      type: object
+      required: [items]
+      properties:
+        customerName: {type: string, nullable: true}
+        phone: {type: string, nullable: true}
+        address: {type: string, nullable: true}
+        deliveryTime: {type: string, nullable: true}
+        notes: {type: string, nullable: true}
+        orderNumber: {type: string, nullable: true}
+        totalAmount: {type: number, nullable: true, description: 原单总额（元）}
+        items:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items: {$ref: '#/components/schemas/Item'}
+    Item:
+      type: object
+      properties:
+        name: {type: string, nullable: true}
+        specification: {type: string, nullable: true}
+        quantity: {type: number, nullable: true}
+        unit: {type: string, nullable: true}
+        unitPrice: {type: number, nullable: true, description: 单价（元）}
+        amount: {type: number, nullable: true, description: 行金额（元）}
+        evidence: {type: string, nullable: true, description: 原文片段、图片编号或表格行号，须对照来源核实}

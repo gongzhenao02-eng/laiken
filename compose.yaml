@@ -1,0 +1,20 @@
+services:
+  orders:
+    build: .
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      ORDER_MODE: ${ORDER_MODE:-demo}
+      ORDER_API_TOKEN: ${ORDER_API_TOKEN:-}
+      MODEL_ENDPOINT: ${MODEL_ENDPOINT:-}
+      MODEL_NAME: ${MODEL_NAME:-}
+      MODEL_API_KEY: ${MODEL_API_KEY:-}
+      MODEL_TIMEOUT_SECONDS: ${MODEL_TIMEOUT_SECONDS:-60}
+      ORDER_CONCURRENCY: ${ORDER_CONCURRENCY:-2}
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
